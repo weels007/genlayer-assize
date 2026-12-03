@@ -557,11 +557,16 @@ def test_only_the_loser_may_appeal(
     direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner
 ):
     """An unrelated account is neither party, so it cannot appeal a ruling."""
+    direct_vm.warp("2025-01-01T00:00:00Z")
+    contract = _deployed(direct_deploy)
+
     for ruling in ("SUSTAINED", "REJECTED"):
-        direct_vm.warp("2025-01-01T00:00:00Z")
-        contract, case_id = _ruled(
-            direct_vm, direct_deploy, direct_alice, direct_bob, ruling=ruling
+        case_id = _contested(
+            direct_vm, contract, direct_alice, direct_bob, ref=f"only-{ruling}"
         )
+        _mock_page(direct_vm)
+        _mock_ruling(direct_vm, ruling)
+        contract.rule(case_id)
         credit_before = contract.get_credit(direct_owner)
 
         direct_vm.sender = direct_owner
@@ -590,7 +595,7 @@ def test_the_loser_still_may_appeal_inside_the_window(
 
     record = contract.get_case(case_id)
     assert record["status"] == "APPEAL_RULED"
-    assert record["appellant"] == "0x" + bytes(loser.address).hex()
+    assert record["appellant"] == "0x" + bytes(loser).hex()
     assert contract.get_summary()["appeals"] == 1
 
 
