@@ -1,8 +1,8 @@
 {
   "contract": "Assize",
   "network": "GenLayer Studio (61999)",
-  "address": "0xb56a3018d3a078126B089106D1367F60ecfc0047",
-  "revision": "796835cae005",
-  "explorer": "https://explorer-studio.genlayer.com/address/0xb56a3018d3a078126B089106D1367F60ecfc0047",
+  "address": "0x169206C773fcdeF9F38fd45afE4Cc7c4a39ead2d",
+  "revision": "6560ebb7730a",
+  "explorer": "https://explorer-studio.genlayer.com/address/0x169206C773fcdeF9F38fd45afE4Cc7c4a39ead2d",
   "min_bond": 200
 }
