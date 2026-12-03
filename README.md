@@ -105,9 +105,19 @@ understood, and a negated or ambiguous answer guesses nothing.
   not match, a self-contest, a closed case, a bad ground, an appeal after the
   window, an appeal by the winner — becomes a **credit** owned by the sender,
   withdrawable with `withdraw_credit`.
+- **Clarify that only the loser may appeal.** An account that is neither the
+  filer nor the contestant has no stake in the case, so it cannot appeal at all:
+  an outsider's appeal is refused as a credit for both a `SUSTAINED` and a
+  `REJECTED` ruling.
 - **The loser is the only one who may appeal**, and only inside the window.
 - **`void` pays every party its own money back** — the bond, the contestant's
   stake, and the appeal stake if there was one.
+- **`refund_stalled` pays everyone back on the clock.** A judging call that
+  cannot fetch its page reverts, so neither instance ever books an attempt and
+  `void`, which needs three attempts, may never arrive. Once a contested or
+  appealed case has sat `MAX_STALL_SECONDS` past the last thing that moved it,
+  anyone may refund it: every party gets its own money, and a ruling is impossible
+  to steal.
 - **`withdraw_case`** returns the bond of a filing nobody contested.
 - **The ledger is updated first and the transfer last**, so a failed transfer
   rolls both back together.
@@ -127,6 +137,7 @@ Invariant: `total_in == total_out + locked_total`, credits included.
 | `judge_appeal(case_id)` | anyone | second instance: record only, or the page again |
 | `settle(case_id)` | anyone | pay the pot to the winner |
 | `void(case_id)` | anyone | refund everybody when nothing could be decided |
+| `refund_stalled(case_id)` | anyone, after the stall | refund everybody when no judging call ever completed |
 | `withdraw_case(case_id)` | the filer | take back an uncontested filing |
 | `withdraw_credit()` | anyone with a credit | take back money from a refused call |
 
@@ -149,8 +160,8 @@ Invariant: `total_in == total_out + locked_total`, credits included.
 | A leader that sends a record and a digest describing different bytes | The contract recomputes the keccak over the record it is about to store and refuses to rule when it does not match, in deterministic code after consensus, so text that was never agreed on cannot reach the appeal. |
 | Stored text steering a later decision without consensus | The compared fields are `ruling` with the record digest, and `decision`. The record is consensus-bound; the quote, the reasons and the appeal's own quote are descriptive and no later call reads them as a decision. |
 | An ungrounded citation deciding a case | A ruling without a quote taken from the page becomes undecided, which moves nothing. |
-| The loser could stall forever | `settle` is permissionless after the window, and `void` is permissionless once the attempts are spent. |
-| One side taking the other's money | Every payout goes to the stored party: the filer, the contestant, or the appellant. A stranger's `withdraw_case` is refused as `not_filer`. |
+| The loser could stall forever | `settle` is permissionless after the window, and `void` is permissionless once the attempts are spent. A judging call that fails reverts and books no attempt, so `refund_stalled` is the exit that does not need another successful reading: after `MAX_STALL_SECONDS`, anyone hands every party its own money back. |
+| One side taking the other's money | Every payout goes to the stored party: the filer, the contestant, or the appellant. `withdraw_case` is refused as `not_filer`, and an appeal by an account that is neither party is refused as `not_the_loser` for both rulings. |
 | The pot growing unbounded | One appeal only; the second instance is final. |
 | Caller text manipulating the judge | Claim and page are framed as untrusted data, and instructions inside either are explicitly ignored. |
 | Replay minting a second case | The reference is caller-scoped and recorded once. |

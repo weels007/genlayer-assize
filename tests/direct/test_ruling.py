@@ -550,3 +550,102 @@ def test_the_ledger_stays_balanced_through_a_full_appeal(
     assert ledger["total_in"] == BOND + BOND + APPEAL_STAKE
     assert ledger["locked_total"] == BOND + BOND + APPEAL_STAKE
     assert ledger["total_in"] == ledger["total_out"] + ledger["locked_total"]
+
+
+
+def test_only_the_loser_may_appeal(
+    direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner
+):
+    """An unrelated account is neither party, so it cannot appeal a ruling."""
+    for ruling in ("SUSTAINED", "REJECTED"):
+        direct_vm.warp("2025-01-01T00:00:00Z")
+        contract, case_id = _ruled(
+            direct_vm, direct_deploy, direct_alice, direct_bob, ruling=ruling
+        )
+        credit_before = contract.get_credit(direct_owner)
+
+        direct_vm.sender = direct_owner
+        direct_vm.value = APPEAL_STAKE
+        contract.appeal(case_id, "RECORD")
+        direct_vm.value = 0
+
+        assert contract.get_case(case_id)["status"] == "RULED", (
+            "an unrelated account appealed a " f"{ruling} ruling"
+        )
+        assert contract.get_credit(direct_owner) == credit_before + APPEAL_STAKE
+        assert contract.get_ledger()["total_in"] == (
+            contract.get_ledger()["total_out"]
+            + contract.get_ledger()["locked_total"]
+        )
+
+
+def test_the_loser_still_may_appeal_inside_the_window(
+    direct_vm, direct_deploy, direct_alice, direct_bob
+):
+    """The rule that keeps strangers out must not keep a party out."""
+    direct_vm.warp("2025-01-01T00:00:00Z")
+    contract, case_id, loser = _appealed(
+        direct_vm, direct_deploy, direct_alice, direct_bob
+    )
+
+    record = contract.get_case(case_id)
+    assert record["status"] == "APPEAL_RULED"
+    assert record["appellant"] == "0x" + bytes(loser.address).hex()
+    assert contract.get_summary()["appeals"] == 1
+
+
+def test_a_case_that_never_ruled_is_refunded_after_the_stall(
+    direct_vm, direct_deploy, direct_alice, direct_bob
+):
+    """Every judging call failing books no attempt, so `void` never arrives.
+
+    A ruled case whose appeal is never answered has the same problem. This is
+    the exit that does not need another successful reading.
+    """
+    direct_vm.warp("2025-01-01T00:00:00Z")
+    contract = _deployed(direct_deploy)
+    case_id = _contested(direct_vm, contract, direct_alice, direct_bob)
+
+    direct_vm.sender = direct_alice
+    with direct_vm.expect_revert("[EXPECTED]:not_stalled"):
+        contract.refund_stalled(case_id)
+
+    assert contract.get_case(case_id)["status"] == "CONTESTED"
+
+    direct_vm.warp("2025-01-04T00:00:00Z")
+    contract.refund_stalled(case_id)
+
+    record = contract.get_case(case_id)
+    assert record["status"] == "VOID"
+    assert record["attempts"] == 0, "no reading completed and none was needed"
+
+    ledger = contract.get_ledger()
+    assert ledger["total_out"] == 2 * BOND
+    assert ledger["locked_total"] == 0
+    assert ledger["total_in"] == ledger["total_out"] + ledger["locked_total"]
+    assert contract.get_summary()["void"] == 1
+
+
+def test_an_appealed_case_is_refunded_after_the_stall(
+    direct_vm, direct_deploy, direct_alice, direct_bob
+):
+    direct_vm.warp("2025-01-01T00:00:00Z")
+    contract, case_id = _ruled(
+        direct_vm, direct_deploy, direct_alice, direct_bob
+    )
+
+    direct_vm.sender = direct_bob
+    direct_vm.value = APPEAL_STAKE
+    contract.appeal(case_id, "RECORD")
+    direct_vm.value = 0
+
+    assert contract.get_case(case_id)["status"] == "APPEALED"
+
+    direct_vm.warp("2025-01-04T00:00:00Z")
+    contract.refund_stalled(case_id)
+
+    assert contract.get_case(case_id)["status"] == "VOID"
+    ledger = contract.get_ledger()
+    assert ledger["total_out"] == BOND + BOND + APPEAL_STAKE
+    assert ledger["locked_total"] == 0
+    assert ledger["total_in"] == ledger["total_out"] + ledger["locked_total"]

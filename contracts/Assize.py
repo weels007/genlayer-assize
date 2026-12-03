@@ -31,6 +31,16 @@ instance is expensive. A ruling nobody appeals is settled after its appeal
 window; an appeal is settled when the second instance answers. Either way the
 winner takes the whole pot, and a judgement nobody could ground moves nothing and
 can always be voided.
+
+Only the side that lost the first instance may appeal: an account that is neither
+the filer nor the contestant has no stake in the case and cannot overturn a ruling
+it was never party to.
+
+Neither instance books an attempt when its judging call fails, because a failed
+fetch reverts before the code that books it runs. So a case that is never ruled is
+bounded by the clock instead: once a contested or appealed case has sat
+`MAX_STALL_SECONDS` past the last thing that moved it, anyone may
+`refund_stalled` it and hand every party its own money back.
 """
 
 import json
@@ -91,6 +101,12 @@ MAX_CASES = 500
 # grounded — is not a ruling. It books an attempt, moves no money, and after this
 # many attempts anyone may void the case and hand both stakes back.
 MAX_ATTEMPTS = 3
+# A judging call that cannot fetch its page reverts, so neither instance ever
+# books its attempt: an unreachable page, or consensus that keeps failing, leaves
+# `MAX_ATTEMPTS` unreachable and the stakes locked. This exit is bounded by the
+# clock instead: once a contested or appealed case has sat this long past the last
+# thing that moved it, anyone may hand every party its own money back.
+MAX_STALL_SECONDS = 2 * 86400
 
 BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost", ".nip.io", ".sslip.io")
 BLOCKED_HOST_KEYWORDS = ("localhost", "metadata.google", "127.", "0.0.0.0", "169.254.")
@@ -121,6 +137,7 @@ class Case:
     attempts: u32
     appeal_window: u256
     appeal_deadline: u256
+    stall_deadline: u256
     has_contestant: bool
     has_appellant: bool
     created_ts: u256
@@ -402,6 +419,7 @@ def _case_to_dict(case) -> dict:
         "attempts": int(case.attempts),
         "appeal_window": int(case.appeal_window),
         "appeal_deadline": int(case.appeal_deadline),
+        "stall_deadline": int(case.stall_deadline),
         "created_ts": int(case.created_ts),
         "ruled_ts": int(case.ruled_ts),
         "resolved_ts": int(case.resolved_ts),
@@ -753,6 +771,7 @@ Rules:
             attempts=u32(0),
             appeal_window=u256(window),
             appeal_deadline=u256(0),
+            stall_deadline=u256(now + MAX_STALL_SECONDS),
             has_contestant=False,
             has_appellant=False,
             created_ts=u256(now),
@@ -853,6 +872,9 @@ Rules:
         case.status = CASE_RULED
         case.ruled_ts = u256(now)
         case.appeal_deadline = u256(now + int(case.appeal_window))
+        # A ruling is the last thing that moved the case, so the stall clock runs
+        # from it: an appeal gets its own full window to be answered.
+        case.stall_deadline = u256(now + MAX_STALL_SECONDS)
         self.cases[case_id] = case
 
         if ruling == RULING_SUSTAINED:
@@ -1010,6 +1032,44 @@ Rules:
             self._payout(appellant, appeal_stake)
 
     @gl.public.write
+    def refund_stalled(self, case_id: str) -> None:
+        """Return each party its own money when the court has gone quiet.
+
+        Reachable once a contested or appealed case has sat past its stall
+        deadline with no ruling. A judging call that cannot fetch its page reverts,
+        so no attempt is ever booked and neither `void` nor `settle` may become
+        reachable. This exit is bounded by the clock instead, and it always pays
+        each party its own money, so it can never take custody of a stake.
+        """
+        if case_id not in self.cases:
+            raise gl.vm.UserError(ERROR_EXPECTED + ":unknown_case")
+
+        case = self.cases[case_id]
+        if case.status not in (CASE_CONTESTED, CASE_APPEALED):
+            raise gl.vm.UserError(ERROR_EXPECTED + ":case_not_open")
+        if _now_ts() < int(case.stall_deadline):
+            raise gl.vm.UserError(ERROR_EXPECTED + ":not_stalled")
+
+        filer = case.filer
+        bond = int(case.bond)
+        contestant = case.contestant
+        stake = int(case.stake)
+        appellant = case.appellant
+        appeal_stake = int(case.appeal_stake)
+        has_appellant = bool(case.has_appellant)
+
+        case.status = CASE_VOID
+        case.resolved_ts = u256(_now_ts())
+        case.reason = "the court never ruled on this case"
+        self.cases[case_id] = case
+        self.void_count += 1
+
+        self._payout(filer, bond)
+        self._payout(contestant, stake)
+        if has_appellant:
+            self._payout(appellant, appeal_stake)
+
+    @gl.public.write
     def withdraw_case(self, case_id: str) -> None:
         """Take back a filing nobody contested."""
         if case_id not in self.cases:
@@ -1131,6 +1191,7 @@ Rules:
             "max_claim_chars": MAX_CLAIM_CHARS,
             "max_cases": MAX_CASES,
             "max_attempts": MAX_ATTEMPTS,
+            "max_stall_seconds": MAX_STALL_SECONDS,
             "min_appeal_window_seconds": MIN_APPEAL_WINDOW_SECONDS,
             "max_appeal_window_seconds": MAX_APPEAL_WINDOW_SECONDS,
             "max_page_chars": MAX_PAGE_CHARS,
@@ -1203,7 +1264,13 @@ def _build_decision(raw, page_text: str) -> dict:
 
 
 def _is_loser(case, who) -> bool:
-    """Only the side that lost the first instance may appeal."""
+    """Only the side that lost the first instance may appeal.
+
+    An unrelated account is neither party to the case: letting it appeal would let
+    it overturn a ruling it has no stake in and take the whole pot.
+    """
+    if not (_addr_eq(case.filer, who) or _addr_eq(case.contestant, who)):
+        return False
     winner = _ruling_winner(case)
     return not _addr_eq(winner, who)
 

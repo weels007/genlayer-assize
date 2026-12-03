@@ -20,6 +20,16 @@ The loser may appeal once, and must say on what ground:
 The appeal costs twice the case bond, so the pot grows. The winner takes it; a case
 nobody can decide moves no money and can always be voided by anyone.
 
+Only the side that lost the first instance may appeal: an account that is neither
+the filer nor the contestant has no stake in the case, and its appeal is refused
+for both a `SUSTAINED` and a `REJECTED` ruling.
+
+A judging call that cannot fetch its page reverts before the code that books the
+attempt runs, so `void` — which needs three attempts — may never become reachable
+and the stakes would stay locked. `refund_stalled` is the exit that does not need
+another successful reading: after `MAX_STALL_SECONDS` with no ruling, anyone may
+hand every party its own money back.
+
 ## Why the appeal cannot be steered
 
 A `RECORD` appeal argues over text the first instance wrote down, so that text is
@@ -48,7 +58,7 @@ fails if the contract has drifted from the recorded address.
 
 | Suite | Proves |
 |---|---|
-| **Direct**, in memory | filing, contesting, both instances, both grounds, the loser rule, the appeal window, every credit and refusal, the attempt cap, the ledger invariant, and the consensus that binds the record a `RECORD` appeal reads |
+| **Direct**, in memory | filing, contesting, both instances, both grounds, the loser rule and an outsider's refusal, the appeal window, every credit and refusal, the attempt cap, the clock-bounded refund, the ledger invariant, and the consensus that binds the record a `RECORD` appeal reads |
 | **Studio**, live | a real filing; a contest by a second wallet; a ruling that keeps the record it read; an appeal argued on the record (`UPHELD`); an appeal argued on the page (`UPHELD`); a case filed against an ungroundable page that books three attempts and is then voided by the other account; the settlement |
 | **Money paths**, live | a mismatched stake as a credit and the credit withdrawn; a self-contest refused; an uncontested filing withdrawn; a contested case that cannot be withdrawn; a void refused before it is earned; a stranger reaching for a filing that is not theirs |
 | **Lint** | `genvm-lint check contracts/Assize.py` |
