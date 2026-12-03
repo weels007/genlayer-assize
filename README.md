@@ -46,7 +46,7 @@ deploys the court once, writes the file, and commits it back to `main`.
 
 | | |
 |---|---|
-| **Contract** | [`0xb56a3018d3a078126B089106D1367F60ecfc0047`](https://explorer-studio.genlayer.com/address/0xb56a3018d3a078126B089106D1367F60ecfc0047) |
+| **Contract** | [`0x169206C773fcdeF9F38fd45afE4Cc7c4a39ead2d`](https://explorer-studio.genlayer.com/address/0x169206C773fcdeF9F38fd45afE4Cc7c4a39ead2d) |
 | **Network** | GenLayer Studio — chainId `61999` (`0xf22f`), test GEN only |
 | **Evidence** | [Actions](https://github.com/weels007/genlayer-assize/actions) — direct, Studio, money paths, every deployment |
 
