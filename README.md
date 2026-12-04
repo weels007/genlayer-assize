@@ -192,7 +192,7 @@ Residual risks, stated plainly:
 
 | Suite | What it covers | Run |
 |---|---|---|
-| **Direct** | filing, contesting, both instances, all grounds, the loser rule, the window, credits, voids, the record a `RECORD` appeal reads and the consensus that binds it, and the ledger invariant | `pytest tests/direct -v` |
+| **Direct** | filing, contesting, both instances, all grounds, the loser rule, the window, credits, voids, a refund when every judging call fails, the record a `RECORD` appeal reads and the consensus that binds it, and the ledger invariant | `pytest tests/direct -v` |
 | **Studio** | the deployed court: a real filing, a contest, a live ruling that keeps the record it read, an appeal argued on the record, an appeal argued on the page, a case the committee cannot rule that is voided after three attempts, and the settlement | `pytest tests/integration -v -s` |
 | **End to end** | the money paths without a model: mismatched stake, self-contest, withdrawal of a filing, a contested case, an unearned void, and a stranger | `pytest tests/e2e -v -s` |
 

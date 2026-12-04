@@ -654,3 +654,84 @@ def test_an_appealed_case_is_refunded_after_the_stall(
     assert ledger["total_out"] == BOND + BOND + APPEAL_STAKE
     assert ledger["locked_total"] == 0
     assert ledger["total_in"] == ledger["total_out"] + ledger["locked_total"]
+
+
+def test_every_ruling_call_failing_still_refunds_the_case(
+    direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner
+):
+    """A first instance that cannot read its page reverts, so no attempt is booked.
+
+    Three of those calls leave the attempts at zero, `void` needs three of them,
+    and both stakes would stay locked forever. The clock is the exit that needs no
+    reading at all, and it pays every party its own money.
+    """
+    direct_vm.warp("2025-01-01T00:00:00Z")
+    contract = _deployed(direct_deploy)
+    case_id = _contested(direct_vm, contract, direct_alice, direct_bob)
+
+    direct_vm.mock_web(r".*source\.example\.com.*", {"status": 200, "body": ""})
+    _mock_ruling(direct_vm)
+
+    direct_vm.sender = direct_alice
+    for _ in range(3):
+        with direct_vm.expect_revert("[EXTERNAL]:empty_source_page"):
+            contract.rule(case_id)
+
+    record = contract.get_case(case_id)
+    assert record["status"] == "CONTESTED"
+    assert record["attempts"] == 0, "a ruling that failed must book no attempt"
+
+    direct_vm.sender = direct_owner
+    with direct_vm.expect_revert("[EXPECTED]:not_voidable"):
+        contract.void(case_id)
+
+    direct_vm.warp("2025-01-04T00:00:00Z")
+    contract.refund_stalled(case_id)
+
+    record = contract.get_case(case_id)
+    assert record["status"] == "VOID"
+    assert record["attempts"] == 0, "no reading completed and none was needed"
+
+    ledger = contract.get_ledger()
+    assert ledger["total_out"] == 2 * BOND
+    assert ledger["locked_total"] == 0
+    assert ledger["total_in"] == ledger["total_out"] + ledger["locked_total"]
+
+
+def test_every_appeal_call_failing_still_refunds_the_case(
+    direct_vm, direct_deploy, direct_alice, direct_bob, direct_owner
+):
+    """The second instance failing books no attempt either, so the appeal stake
+    would stay locked without the clock — the same exit, on the other instance."""
+    direct_vm.warp("2025-01-01T00:00:00Z")
+    contract, case_id = _ruled(direct_vm, direct_deploy, direct_alice, direct_bob)
+
+    direct_vm.sender = direct_bob
+    direct_vm.value = APPEAL_STAKE
+    contract.appeal(case_id, "EVIDENCE")
+    direct_vm.value = 0
+    assert contract.get_case(case_id)["status"] == "APPEALED"
+
+    direct_vm.clear_mocks()
+    direct_vm.mock_web(r".*source\.example\.com.*", {"status": 200, "body": ""})
+    _mock_appeal(direct_vm)
+
+    for _ in range(3):
+        with direct_vm.expect_revert("[EXTERNAL]:empty_source_page"):
+            contract.judge_appeal(case_id)
+
+    record = contract.get_case(case_id)
+    assert record["status"] == "APPEALED"
+    assert record["attempts"] == 0, "an appeal that failed must book no attempt"
+
+    direct_vm.sender = direct_owner
+    direct_vm.warp("2025-01-04T00:00:00Z")
+    contract.refund_stalled(case_id)
+
+    record = contract.get_case(case_id)
+    assert record["status"] == "VOID"
+
+    ledger = contract.get_ledger()
+    assert ledger["total_out"] == BOND + BOND + APPEAL_STAKE
+    assert ledger["locked_total"] == 0
+    assert ledger["total_in"] == ledger["total_out"] + ledger["locked_total"]

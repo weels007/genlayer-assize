@@ -70,6 +70,19 @@ address. The evidence is the
 The live suites sign with throwaway Studio accounts that live in Actions secrets —
 one filer and one contestant — so no key material is committed.
 
+## The review, point by point
+
+| Asked for | Where it is proven |
+|---|---|
+| Only the party that lost may appeal, verified for both a `SUSTAINED` and a `REJECTED` ruling | `tests/direct/test_ruling.py::test_only_the_loser_may_appeal` — one case per ruling, both in memory; `tests/integration/test_assize.py::_winner_cannot_appeal` — on the deployed court, for whichever ruling the committee returned, asserting the refusal is left as a credit and can be withdrawn |
+| A bounded refund when judging cannot complete, so the stakes cannot stay locked | `tests/direct/test_ruling.py::test_every_ruling_call_failing_still_refunds_the_case` — three `rule` calls that cannot fetch their page revert, book no attempt, `void` is refused as `not_voidable`, and the clock then refunds both bonds; `::test_every_appeal_call_failing_still_refunds_the_case` — the same on the second instance, with the appeal stake returned as well |
+
+The two refund tests run in memory because the exit is bounded by
+`MAX_STALL_SECONDS` of chain time. The state they model — every judging call
+reverting, so no attempt is ever booked — is the state a live run cannot be made
+to reach on demand, and it is the state the review is about: a clock is the only
+exit that survives it.
+
 ## Limits, stated plainly
 
 - **`RECORD` judges the record, not the page as it is now.** It asks whether the
